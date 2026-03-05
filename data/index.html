@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Car Speed Meter</title>
+<style>
+  body { font-family: sans-serif; background:#0f0f1a; color:white;
+         margin:0; padding:16px; }
+  h1   { text-align:center; color:#e9c46a; font-size:22px; margin-bottom:4px; }
+  .sub { text-align:center; color:#555; font-size:12px; margin-bottom:20px; }
+  .card { background:#1a1a2e; border-radius:10px; padding:16px;
+          margin-bottom:14px; border:1px solid #2a2a4a; }
+  .label { font-size:11px; color:#666; text-transform:uppercase;
+           letter-spacing:.1em; margin-bottom:6px; }
+  .speed { font-size:42px; font-weight:bold; color:#57cc99; }
+  .speed.incline { color:#48cae4; }
+  .speed .unit   { font-size:14px; color:#555; margin-left:4px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  input[type=text] { width:100%; padding:10px; border-radius:6px;
+    border:1px solid #333; background:#0f0f1a; color:white;
+    font-size:16px; box-sizing:border-box; }
+  button { width:100%; padding:12px; border:none; border-radius:6px;
+    font-size:16px; font-weight:bold; cursor:pointer; margin-top:8px; }
+  .btn-ready  { background:#e9c46a; color:#000; }
+  .btn-save   { background:#57cc99; color:#000; }
+  .btn-clear  { background:#333; color:#aaa; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { color:#666; padding:6px 8px; text-align:left;
+       border-bottom:1px solid #2a2a4a; font-size:11px; letter-spacing:.06em; }
+  td { padding:8px; border-bottom:1px solid #1a1a2e; }
+  .rank1 { color:#e9c46a; font-weight:bold; }
+  .status-dot { display:inline-block; width:8px; height:8px;
+    border-radius:50%; margin-right:6px; }
+  .dot-ok   { background:#57cc99; }
+  .dot-wait { background:#555; }
+  .compare  { display:flex; align-items:center; gap:8px;
+               font-size:13px; color:#aaa; margin-top:8px; }
+  .bar-wrap { flex:1; background:#111; border-radius:4px; height:8px; overflow:hidden; }
+  .bar      { height:100%; border-radius:4px; transition:width .5s; }
+</style>
+</head>
+<body>
+
+<h1>🏎 Car Speed Meter</h1>
+<div class="sub">Connect to WiFi: CarRacer · Open: 192.168.4.1</div>
+
+<!-- Name input -->
+<div class="card">
+  <div class="label">Student Name</div>
+  <input type="text" id="nameInput" placeholder="Enter your name...">
+  <button class="btn-ready" onclick="setName()">✅ Ready to Race</button>
+</div>
+
+<!-- Live speeds -->
+<div class="row">
+  <div class="card">
+    <div class="label">
+      <span class="status-dot dot-wait" id="dotFlat"></span>Flat Section
+    </div>
+    <div class="speed" id="flatSpeed">--<span class="unit">cm/s</span></div>
+  </div>
+  <div class="card">
+    <div class="label">
+      <span class="status-dot dot-wait" id="dotIncline"></span>Incline Section
+    </div>
+    <div class="speed incline" id="inclineSpeed">--<span class="unit">cm/s</span></div>
+  </div>
+</div>
+
+<!-- Comparison bar -->
+<div class="card" id="compareCard" style="display:none">
+  <div class="label">Flat vs Incline</div>
+  <div class="compare">
+    <span style="color:#57cc99">Flat</span>
+    <div class="bar-wrap"><div class="bar" id="barFlat" style="background:#57cc99;width:50%"></div></div>
+  </div>
+  <div class="compare" style="margin-top:6px">
+    <span style="color:#48cae4">Incline</span>
+    <div class="bar-wrap"><div class="bar" id="barIncline" style="background:#48cae4;width:50%"></div></div>
+  </div>
+  <button class="btn-save" onclick="saveRun()" style="margin-top:12px">
+    💾 Save to Leaderboard
+  </button>
+</div>
+
+<!-- Leaderboard -->
+<div class="card">
+  <div class="label">🏆 Leaderboard (by flat speed)</div>
+  <table>
+    <tr><th>#</th><th>Name</th><th>Flat cm/s</th><th>Incline cm/s</th></tr>
+    <tbody id="leaderboard"></tbody>
+  </table>
+  <button class="btn-clear" onclick="clearBoard()" style="margin-top:10px">
+    Clear Leaderboard
+  </button>
+</div>
+
+<script>
+  let pollInterval;
+
+  function setName() {
+    const name = document.getElementById('nameInput').value.trim() || 'Student';
+    fetch('/setname?name=' + encodeURIComponent(name))
+      .then(() => {
+        document.getElementById('flatSpeed').innerHTML = '--<span class="unit">cm/s</span>';
+        document.getElementById('inclineSpeed').innerHTML = '--<span class="unit">cm/s</span>';
+        document.getElementById('dotFlat').className = 'status-dot dot-wait';
+        document.getElementById('dotIncline').className = 'status-dot dot-wait';
+        document.getElementById('compareCard').style.display = 'none';
+        startPolling();
+      });
+  }
+
+  function startPolling() {
+    clearInterval(pollInterval);
+    pollInterval = setInterval(pollStatus, 500);
+  }
+
+  function pollStatus() {
+    fetch('/status')
+      .then(r => r.json())
+      .then(d => {
+        if (d.flatDone) {
+          document.getElementById('flatSpeed').innerHTML =
+            d.flatSpeed + '<span class="unit">cm/s</span>';
+          document.getElementById('dotFlat').className = 'status-dot dot-ok';
+        }
+        if (d.inclineDone) {
+          document.getElementById('inclineSpeed').innerHTML =
+            d.inclineSpeed + '<span class="unit">cm/s</span>';
+          document.getElementById('dotIncline').className = 'status-dot dot-ok';
+        }
+        if (d.flatDone && d.inclineDone) {
+          const max = Math.max(d.flatSpeed, d.inclineSpeed);
+          document.getElementById('barFlat').style.width =
+            (d.flatSpeed / max * 100) + '%';
+          document.getElementById('barIncline').style.width =
+            (d.inclineSpeed / max * 100) + '%';
+          document.getElementById('compareCard').style.display = 'block';
+          clearInterval(pollInterval);
+        }
+      });
+  }
+
+  function saveRun() {
+    fetch('/save').then(() => loadLeaderboard());
+  }
+
+  function loadLeaderboard() {
+    fetch('/leaderboard')
+      .then(r => r.json())
+      .then(data => {
+        const tbody = document.getElementById('leaderboard');
+        tbody.innerHTML = data.map((e, i) =>
+          `<tr>
+            <td class="${i===0?'rank1':''}">${i===0?'🥇':i+1}</td>
+            <td class="${i===0?'rank1':''}">${e.name}</td>
+            <td>${e.flat}</td>
+            <td>${e.incline}</td>
+          </tr>`
+        ).join('');
+      });
+  }
+
+  function clearBoard() {
+    fetch('/clear').then(() => loadLeaderboard());
+  }
+
+  loadLeaderboard();
+  setInterval(loadLeaderboard, 5000);
+</script>
+</body>
+</html>
